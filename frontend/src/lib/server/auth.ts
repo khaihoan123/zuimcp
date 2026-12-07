@@ -1,6 +1,8 @@
 import { betterAuth } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
 import { oauthProvider } from '@better-auth/oauth-provider';
+import { cimd } from '@better-auth/cimd';
+import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import pg from 'pg';
 
 // process.env is populated from .env by vite.config.ts in dev,
@@ -101,6 +103,19 @@ export const auth = betterAuth({
 			// the user's permissions in the backend.
 			enforcePerClientResources: false,
 			scopes: ['openid', 'profile', 'email', 'offline_access']
+		}),
+		// Client ID Metadata Documents: the newer way MCP clients identify
+		// themselves (MCP spec 2026-07-28). The client_id is an HTTPS URL of a
+		// JSON document describing the client (name, logo, redirect URIs), so
+		// Claude and others can connect without registering first. Dynamic
+		// client registration above stays on for clients that don't support it.
+		cimd({
+			// Resolves the host once, refuses private/internal addresses, pins
+			// the connection and never follows redirects: the same SSRF rules
+			// the backend applies to mail and Odoo servers (core/net.py).
+			fetchClientMetadataResource,
+			// MCP's profile: the document must have client_name and redirect_uris.
+			metadataProfile: 'mcp-2026-07-28'
 		})
 	]
 });
