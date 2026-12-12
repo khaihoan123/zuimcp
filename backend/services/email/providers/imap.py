@@ -27,8 +27,10 @@ def get_email_credentials(user_id: str | None, account: str | None, capability: 
     return {
         "host": config["IMAP_HOST"],
         "port": config.get("IMAP_PORT", 993),
+        "security": config.get("IMAP_SECURITY"),  # optional: "ssl" | "starttls"
         "smtp_host": config["SMTP_HOST"],
         "smtp_port": config.get("SMTP_PORT", 587),
+        "smtp_security": config.get("SMTP_SECURITY"),  # optional: "ssl" | "starttls"
         "email": LOCAL_EMAIL,
         "password": LOCAL_PASS,
         "account_name": LOCAL_EMAIL,
@@ -44,7 +46,9 @@ def imap_credentials(stored: dict, account_name: str) -> dict:
 def open_mailbox(creds: dict) -> MailBox:
     # Checked and pinned at every connect (core.net), not just when the account
     # was saved: DNS can change after the fact.
-    return PublicMailBox(creds["host"], creds["port"], check_public=not creds["local"]).login(
+    # security is missing on accounts saved before it existed; None picks by port.
+    return PublicMailBox(creds["host"], creds["port"], check_public=not creds["local"],
+                         security=creds.get("security")).login(
         creds["email"], creds["password"]
     )
 

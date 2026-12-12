@@ -10,8 +10,22 @@ from sqlalchemy.orm import Session
 
 from core.auth import get_current_user_id
 from core.db import get_db
-from core.net import PublicMailBox, PublicSMTP, UnsafeHostError, ensure_public_host
-from core.accounts import SERVICE_TYPES, connection_identity
+from core.net import (
+    MailSecurity,
+    PublicMailBox,
+    PublicSMTP,
+    UnsafeHostError,
+    default_imap_security,
+    default_smtp_security,
+    ensure_public_host,
+)
+from core.accounts import (
+    GOOGLE_IMAP_HOSTS,
+    SERVICE_TYPES,
+    connection_identity,
+    default_mailbox_name,
+    mailbox_server,
+)
 from core.audit import record_account_event
 from core.security import decrypt_credentials, encrypt_credentials
 from models import Connection, Permission
@@ -48,9 +62,26 @@ class PermissionOut(BaseModel):
 # Credential fields the dashboard may show and prefill in the edit form. Never
 # passwords, API keys or tokens.
 EDITABLE_SETTINGS = {
-    "imap": ("host", "port", "email", "smtp_host", "smtp_port"),
+    "imap": ("host", "port", "security", "email", "smtp_host", "smtp_port", "smtp_security"),
     "odoo": ("url", "database", "login"),
 }
+
+
+def _security_defaults(creds: dict) -> dict:
+    """The security an IMAP account saved before the settings existed uses:
+    what its ports normally use."""
+    defaults = {}
+    if "port" in creds:
+        defaults["security"] = default_imap_security(creds["port"])
+    if "smtp_port" in creds:
+        defaults["smtp_security"] = default_smtp_security(creds["smtp_port"])
+    return defaults
+
+
+def _editable_settings(service_type: str, creds: dict) -> dict:
+    if service_type == "imap":
+        creds = {**_security_defaults(creds), **creds}
+    return {k: creds[k] for k in EDITABLE_SETTINGS.get(service_type, ()) if k in creds}
 
 
 class ConnectionOut(BaseModel):
@@ -60,6 +91,9 @@ class ConnectionOut(BaseModel):
     display_name: str
     status: str
     identity: str | None = None
+    # Where a mailbox lives ("Google", "Microsoft" or the IMAP host), so the
+    # dashboard can tell two accounts with the same address apart.
+    server: str | None = None
     # The non-secret login settings, for the edit form (EDITABLE_SETTINGS).
     settings: dict = {}
     permissions: list[PermissionOut]
@@ -79,9 +113,8 @@ class ConnectionOut(BaseModel):
             "display_name": data.display_name,
             "status": data.status,
             "identity": connection_identity(data.service_type, creds),
-            "settings": {
-                k: creds[k] for k in EDITABLE_SETTINGS.get(data.service_type, ()) if k in creds
-            },
+            "server": mailbox_server(data.service_type, creds),
+            "settings": _editable_settings(data.service_type, creds),
             "permissions": [PermissionOut.model_validate(p) for p in data.permissions],
         }
 
@@ -93,14 +126,34 @@ class CreatedConnectionOut(ConnectionOut):
     same_address_as: list[int] = []
 
 
-class CreateImapConnectionIn(BaseModel):
-    display_name: str
+class MailServersIn(BaseModel):
+    """Incoming (IMAP) and outgoing (SMTP) servers. A security setting left out
+    (the form's default, "Auto-detect") is detected when the login is checked;
+    one given (the form's Advanced section) is used as is."""
     host: str
     port: int = 993
-    email: str
-    password: str
+    security: MailSecurity | None = None
     smtp_host: str
     smtp_port: int = 587
+    smtp_security: MailSecurity | None = None
+
+    def to_try(self) -> tuple[list[MailSecurity], list[MailSecurity]]:
+        """(IMAP, SMTP) security to try, in order: the chosen one, or what the
+        port normally uses and then the other."""
+        return (_to_try(self.security, default_imap_security(self.port)),
+                _to_try(self.smtp_security, default_smtp_security(self.smtp_port)))
+
+
+def _to_try(chosen: MailSecurity | None, usual: MailSecurity) -> list[MailSecurity]:
+    if chosen:
+        return [chosen]
+    return [usual, "starttls" if usual == "ssl" else "ssl"]
+
+
+class CreateImapConnectionIn(MailServersIn):
+    display_name: str = ""  # empty: named after the address (default_mailbox_name)
+    email: str
+    password: str
 
 
 class UpdateConnectionIn(BaseModel):
@@ -148,10 +201,6 @@ def mailboxes_with_address(db: Session, user_id: str, address: str) -> list[tupl
     return found
 
 
-# IMAP servers that open a Gmail mailbox.
-GOOGLE_IMAP_HOSTS = {"imap.gmail.com", "imap.googlemail.com"}
-
-
 def _host(creds: dict) -> str:
     return creds.get("host", "").strip().rstrip(".").casefold()
 
@@ -175,35 +224,75 @@ def same_mailbox(type_a: str, creds_a: dict, type_b: str, creds_b: dict) -> bool
     return _host(imap_creds) in GOOGLE_IMAP_HOSTS
 
 
-def _verify_mail_login(host: str, port: int, smtp_host: str, smtp_port: int, email: str, password: str) -> None:
-    """Logs in to IMAP and SMTP, or raises a 400 saying which one failed."""
+def _first_that_connects(to_try: list[MailSecurity], connect, what: str):
+    """Opens and encrypts a connection with each security in turn and returns
+    (security, connection) for the first that works. Only for connecting and
+    encrypting: both choices are encrypted, so trying the other one never
+    weakens anything, and the login itself is never retried. A certificate
+    that doesn't match the host is final: the other method would see the same
+    certificate."""
+    for i, security in enumerate(to_try):
+        try:
+            return security, connect(security)
+        except ssl.SSLCertVerificationError:
+            raise
+        except Exception:
+            if i == len(to_try) - 1:
+                raise
+            logger.info("%s didn't connect with %s, trying %s", what, security, to_try[i + 1], exc_info=True)
+
+
+def _verify_mail_login(host: str, port: int, imap_to_try: list[MailSecurity], smtp_host: str, smtp_port: int,
+                       smtp_to_try: list[MailSecurity], email: str, password: str
+                       ) -> tuple[MailSecurity, MailSecurity]:
+    """Logs in to IMAP and SMTP and returns the (IMAP, SMTP) security that
+    worked, or raises a 400 saying which one failed."""
     # Fail fast — verify both protocols actually work before ever storing
     # credentials. IMAP first since it's required; SMTP failing after IMAP
     # succeeds still means nothing gets saved. Errors shown to the user stay
     # generic: echoing the raw exception would leak server banners and make
     # the form a handy network-probing tool. The real cause goes to the log.
     try:
-        with PublicMailBox(host, port).login(email, password):
+        security, mailbox = _first_that_connects(
+            imap_to_try, lambda s: PublicMailBox(host, port, security=s), f"IMAP {host}:{port}")
+        with mailbox.login(email, password):
             pass
     except MailboxLoginError:
         raise HTTPException(status_code=400, detail="IMAP login failed — check the email and password")
     except ssl.SSLCertVerificationError:
         raise HTTPException(status_code=400, detail=CERT_MISMATCH.format(kind="IMAP", host=host))
     except Exception:
-        logger.warning("IMAP connection test failed for %s:%s", host, port, exc_info=True)
-        raise HTTPException(status_code=400, detail="Could not connect to the IMAP server — check the host and port")
+        logger.warning("IMAP connection test failed for %s:%s (%s)", host, port, imap_to_try, exc_info=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Could not connect to the IMAP server — check the host and port",
+        )
+
+    def open_smtp(security: MailSecurity) -> PublicSMTP:
+        smtp = PublicSMTP(smtp_host, smtp_port, security=security)
+        try:
+            smtp.secure()
+            return smtp
+        except Exception:
+            smtp.close()
+            raise
 
     try:
-        with PublicSMTP(smtp_host, smtp_port) as smtp:
-            smtp.starttls()
+        smtp_security, smtp = _first_that_connects(smtp_to_try, open_smtp, f"SMTP {smtp_host}:{smtp_port}")
+        with smtp:
             smtp.login(email, password)
     except smtplib.SMTPAuthenticationError:
         raise HTTPException(status_code=400, detail="SMTP login failed — check the email and password")
     except ssl.SSLCertVerificationError:
         raise HTTPException(status_code=400, detail=CERT_MISMATCH.format(kind="SMTP", host=smtp_host))
     except Exception:
-        logger.warning("SMTP connection test failed for %s:%s", smtp_host, smtp_port, exc_info=True)
-        raise HTTPException(status_code=400, detail="Could not connect to the SMTP server — check the host and port")
+        logger.warning("SMTP connection test failed for %s:%s (%s)", smtp_host, smtp_port, smtp_to_try,
+                       exc_info=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Could not connect to the SMTP server — check the host and port",
+        )
+    return security, smtp_security
 
 
 @router.get("", response_model=list[ConnectionOut])
@@ -243,22 +332,28 @@ def create_imap_connection(
             detail=f"This mailbox is already connected as '{existing.display_name}'.",
         )
 
-    _verify_mail_login(body.host, body.port, body.smtp_host, body.smtp_port, body.email, body.password)
+    imap_to_try, smtp_to_try = body.to_try()
+    security, smtp_security = _verify_mail_login(body.host, body.port, imap_to_try, body.smtp_host,
+                                                 body.smtp_port, smtp_to_try, body.email, body.password)
 
     credentials = json.dumps(
         {
             "host": body.host,
             "port": body.port,
+            "security": security,
             "email": body.email,
             "password": body.password,
             "smtp_host": body.smtp_host,
             "smtp_port": body.smtp_port,
+            "smtp_security": smtp_security,
         }
     )
     connection = Connection(
         user_id=user_id,
         service_type="imap",
-        display_name=body.display_name or body.email,
+        display_name=body.display_name.strip() or default_mailbox_name(
+            body.email.strip(), mailbox_server("imap", {"host": body.host}), bool(same_address)
+        ),
         credentials_encrypted=encrypt_credentials(credentials),
         status="active",
     )
@@ -423,8 +518,8 @@ def create_odoo_connection(
 
 # (credentials key, label) compared for the log when a login is edited.
 LOGIN_FIELDS = {
-    "imap": [("host", "IMAP host"), ("port", "IMAP port"), ("smtp_host", "SMTP host"),
-             ("smtp_port", "SMTP port")],
+    "imap": [("host", "IMAP host"), ("port", "IMAP port"), ("security", "IMAP security"),
+             ("smtp_host", "SMTP host"), ("smtp_port", "SMTP port"), ("smtp_security", "SMTP security")],
     "odoo": [("url", "URL"), ("database", "database"), ("login", "login"), ("version", "Odoo version")],
 }
 # Secrets: the log says they were replaced, never what they are.
@@ -432,6 +527,9 @@ SECRET_FIELDS = {"imap": ("password", "password"), "odoo": ("api_key", "API key"
 
 
 def _login_changes(service_type: str, old: dict, new: dict) -> list[str]:
+    if service_type == "imap":
+        # Saved before the settings existed: it was using its ports' defaults.
+        old = {**_security_defaults(old), **old}
     changes = [
         f"{label} {old.get(key)} → {new.get(key)}"
         for key, label in LOGIN_FIELDS[service_type]
@@ -459,11 +557,7 @@ def _save_login(db: Session, connection: Connection, credentials: dict) -> None:
     db.refresh(connection)
 
 
-class EditImapConnectionIn(BaseModel):
-    host: str
-    port: int = 993
-    smtp_host: str
-    smtp_port: int = 587
+class EditImapConnectionIn(MailServersIn):
     password: str = ""  # blank = keep the saved one
 
 
@@ -497,13 +591,17 @@ def edit_imap_connection(
             )
 
     password = body.password or stored.get("password", "")
-    _verify_mail_login(body.host, body.port, body.smtp_host, body.smtp_port, email, password)
+    imap_to_try, smtp_to_try = body.to_try()
+    security, smtp_security = _verify_mail_login(body.host, body.port, imap_to_try, body.smtp_host,
+                                                 body.smtp_port, smtp_to_try, email, password)
     _save_login(db, connection, {
         **stored,
         "host": body.host,
         "port": body.port,
+        "security": security,
         "smtp_host": body.smtp_host,
         "smtp_port": body.smtp_port,
+        "smtp_security": smtp_security,
         "password": password,
     })
     return connection

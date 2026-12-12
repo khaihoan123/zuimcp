@@ -2,6 +2,7 @@
 checked, not to whatever a second DNS lookup returns."""
 
 import socket
+import ssl
 
 import httpx
 import pytest
@@ -64,3 +65,88 @@ def test_odoo_request_connects_to_the_checked_address(monkeypatch):
     assert request.url.host == "93.184.216.34"
     assert request.headers["host"] == "odoo.example.com"
     assert request.extensions["sni_hostname"] == "odoo.example.com"
+
+
+# --- SMTP on port 465 (TLS from the start) vs 587 (STARTTLS) ----------------
+
+
+class _FakeContext:
+    def __init__(self):
+        self.wrapped = []
+
+    def wrap_socket(self, sock, server_hostname):
+        self.wrapped.append((sock, server_hostname))
+        return ("tls", sock)
+
+
+def _smtp(monkeypatch, port):
+    """A PublicSMTP for `port` that hasn't connected (empty host), plus the
+    fake TLS context its socket would be wrapped with."""
+    context = _FakeContext()
+    monkeypatch.setattr(net, "connect_public", lambda host, port, timeout, check_public: "sock")
+    monkeypatch.setattr(net, "tls_context", lambda: context)
+    return net.PublicSMTP("", port), context
+
+
+def test_smtp_465_is_tls_from_the_first_byte(monkeypatch):
+    smtp, context = _smtp(monkeypatch, 465)
+    assert smtp._get_socket("smtp.gmail.com", 465, 5) == ("tls", "sock")
+    # The certificate is checked against the hostname, not the pinned address.
+    assert context.wrapped == [("sock", "smtp.gmail.com")]
+
+
+def test_smtp_587_starts_plain_for_starttls(monkeypatch):
+    smtp, context = _smtp(monkeypatch, 587)
+    assert smtp._get_socket("smtp.gmail.com", 587, 5) == "sock"
+    assert context.wrapped == []
+
+
+@pytest.mark.parametrize(("port", "starttls_calls"), [(465, 0), (587, 1), (25, 1)])
+def test_smtp_secure_only_upgrades_plain_connections(monkeypatch, port, starttls_calls):
+    smtp, _ = _smtp(monkeypatch, port)
+    calls = []
+    monkeypatch.setattr(smtp, "starttls", lambda **kw: calls.append(kw))
+    smtp.secure()
+    assert len(calls) == starttls_calls
+
+
+# --- IMAP on port 993 (TLS from the start) vs 143 (STARTTLS) -------------------
+
+
+@pytest.fixture
+def imap_events(monkeypatch):
+    """Fake IMAP connections (PublicMailBox connects as soon as it's made),
+    recording how each was opened."""
+    events = []
+
+    class FakeTlsIMAP:
+        def __init__(self, host, port, *, ssl_context, timeout, check_public):
+            events.append(("tls", host, port, check_public, ssl_context))
+
+    class FakePlainIMAP:
+        def __init__(self, host, port, *, timeout, check_public):
+            events.append(("plain", host, port, check_public))
+
+        def starttls(self, context):
+            events.append(("starttls", context))
+
+    monkeypatch.setattr(net, "_PublicIMAP4_SSL", FakeTlsIMAP)
+    monkeypatch.setattr(net, "_PublicIMAP4", FakePlainIMAP)
+    return events
+
+
+@pytest.mark.parametrize(("port", "security", "first"), [
+    (993, None, "tls"), (143, None, "plain"), (143, "ssl", "tls"), (993, "starttls", "plain"),
+])
+def test_imap_security_follows_the_port_unless_chosen(imap_events, port, security, first):
+    net.PublicMailBox("imap.example.com", port, security=security)
+    assert imap_events[0][0] == first
+
+
+def test_imap_starttls_upgrades_before_login(imap_events):
+    """The plain connection is pinned to the checked address, and STARTTLS runs
+    with the verifying context before the mailbox is handed back for login."""
+    box = net.PublicMailBox("imap.example.com", 143)
+
+    assert imap_events == [("plain", "imap.example.com", 143, True), ("starttls", box._ssl_context)]
+    assert box._ssl_context.verify_mode == ssl.CERT_REQUIRED and box._ssl_context.check_hostname

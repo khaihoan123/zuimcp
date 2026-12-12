@@ -35,6 +35,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from api.connections import DEFAULT_IMAP_CAPABILITIES, mailboxes_with_address, same_mailbox
+from core.accounts import default_mailbox_name
 from core.audit import record_account_event
 from core.auth import get_current_user_id
 from core.db import get_db
@@ -267,7 +268,7 @@ def callback(
     connection = Connection(
         user_id=user_id,
         service_type="gmail",
-        display_name=address,
+        display_name=default_mailbox_name(address, "Google", bool(same_address)),
         credentials_encrypted=encrypt_credentials(json.dumps(credentials)),
         status="active",
     )

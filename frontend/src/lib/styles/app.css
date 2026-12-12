@@ -27,6 +27,8 @@
 
 @media (prefers-color-scheme: dark) {
 	:root {
+		/* Lets the browser draw its own parts (autofill, scrollbars) dark. */
+		color-scheme: dark;
 		--background: #0e0e10;
 		--foreground: #f2f2f3;
 		--card: #17171a;
@@ -80,4 +82,21 @@
 	body {
 		@apply bg-background text-foreground;
 	}
+}
+
+/* Chrome paints autofilled fields with its own light background, which hid
+   the text and the show-password eye on the dark theme. Chrome applies that
+   colour as a transition, so an extremely long one means it never arrives and
+   the field keeps its own background and border. It must be unlayered: the
+   Input's `transition-colors` utility would otherwise replace it, which is why
+   an earlier attempt inside @layer base did nothing. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+	-webkit-text-fill-color: var(--foreground);
+	caret-color: var(--foreground);
+	transition:
+		background-color 600000s 0s,
+		color 600000s 0s;
 }

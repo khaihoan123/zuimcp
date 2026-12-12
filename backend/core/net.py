@@ -19,6 +19,7 @@ import ipaddress
 import smtplib
 import socket
 import ssl
+from typing import Literal
 from urllib.parse import urlsplit
 
 from imap_tools import MailBox
@@ -112,6 +113,27 @@ def connect_public(host: str, port: int, timeout: float | None, what: str = "Mai
     return socket.create_connection((address or host, port), timeout)
 
 
+# How a mail connection is encrypted, for IMAP and SMTP alike. "ssl": TLS from
+# the first byte (IMAP 993, SMTP 465; RFC 8314). "starttls": starts in plain
+# text and upgrades before anything secret is sent (IMAP 143; SMTP 587, 2525,
+# 25). There is deliberately no "none": a password never goes over an
+# unencrypted connection.
+MailSecurity = Literal["ssl", "starttls"]
+STARTTLS_IMAP_PORTS = frozenset({143})
+IMPLICIT_TLS_SMTP_PORTS = frozenset({465})
+
+
+def default_imap_security(port: int) -> MailSecurity:
+    """What an IMAP port normally uses, for accounts saved before the setting
+    existed and as the form's default."""
+    return "starttls" if port in STARTTLS_IMAP_PORTS else "ssl"
+
+
+def default_smtp_security(port: int) -> MailSecurity:
+    """Same for SMTP."""
+    return "ssl" if port in IMPLICIT_TLS_SMTP_PORTS else "starttls"
+
+
 class _PublicIMAP4_SSL(imaplib.IMAP4_SSL):
     def __init__(self, host: str, port: int, *, ssl_context, timeout, check_public: bool):
         self._check_public = check_public  # before __init__, which connects
@@ -122,34 +144,72 @@ class _PublicIMAP4_SSL(imaplib.IMAP4_SSL):
         return self.ssl_context.wrap_socket(sock, server_hostname=self.host)
 
 
-class PublicMailBox(MailBox):
-    """imap_tools.MailBox over IMAPS, pinned to the checked address and with
-    the certificate verified."""
+class _PublicIMAP4(imaplib.IMAP4):
+    """Plain IMAP, only ever used to STARTTLS before logging in."""
 
-    def __init__(self, host: str, port: int = 993, timeout: float = MAIL_CONNECT_TIMEOUT,
-                 check_public: bool = True):
-        self._check_public = check_public
-        super().__init__(host, port, timeout=timeout, ssl_context=tls_context())
-
-    def _get_mailbox_client(self) -> imaplib.IMAP4:
-        return _PublicIMAP4_SSL(self._host, self._port, ssl_context=self._ssl_context,
-                                timeout=self._timeout, check_public=self._check_public)
-
-
-class PublicSMTP(smtplib.SMTP):
-    """smtplib.SMTP pinned to the checked address, with STARTTLS verifying the
-    certificate against the hostname."""
-
-    def __init__(self, host: str, port: int = 587, timeout: float = MAIL_CONNECT_TIMEOUT,
-                 check_public: bool = True):
+    def __init__(self, host: str, port: int, *, timeout, check_public: bool):
         self._check_public = check_public  # before __init__, which connects
         super().__init__(host, port, timeout=timeout)
 
+    def _create_socket(self, timeout):
+        return connect_public(self.host, self.port, timeout, check_public=self._check_public)
+
+
+class PublicMailBox(MailBox):
+    """imap_tools.MailBox pinned to the checked address, with the certificate
+    verified. Security "ssl" is IMAPS; "starttls" connects in plain text and
+    upgrades before login. None picks by port (default_imap_security)."""
+
+    def __init__(self, host: str, port: int = 993, timeout: float = MAIL_CONNECT_TIMEOUT,
+                 check_public: bool = True, security: MailSecurity | None = None):
+        self._check_public = check_public
+        self.implicit_tls = (security or default_imap_security(port)) == "ssl"
+        super().__init__(host, port, timeout=timeout, ssl_context=tls_context())
+
+    def _get_mailbox_client(self) -> imaplib.IMAP4:
+        if self.implicit_tls:
+            return _PublicIMAP4_SSL(self._host, self._port, ssl_context=self._ssl_context,
+                                    timeout=self._timeout, check_public=self._check_public)
+        client = _PublicIMAP4(self._host, self._port, timeout=self._timeout,
+                              check_public=self._check_public)
+        # Raises if the server doesn't offer STARTTLS: never falls back to
+        # sending the password in plain text.
+        client.starttls(self._ssl_context)
+        return client
+
+
+class PublicSMTP(smtplib.SMTP):
+    """smtplib.SMTP pinned to the checked address, with the certificate verified
+    against the hostname.
+
+    With security "ssl" the connection is TLS from the start; with "starttls"
+    it starts in plain text and secure() upgrades it. None picks by port
+    (default_smtp_security). Call secure() before login() either way: it does
+    whatever the connection needs.
+    """
+
+    def __init__(self, host: str, port: int = 587, timeout: float = MAIL_CONNECT_TIMEOUT,
+                 check_public: bool = True, security: MailSecurity | None = None):
+        # Set before __init__, which connects.
+        self._check_public = check_public
+        self.implicit_tls = (security or default_smtp_security(port)) == "ssl"
+        super().__init__(host, port, timeout=timeout)
+
     def _get_socket(self, host, port, timeout):
-        return connect_public(host, port, timeout, check_public=self._check_public)
+        sock = connect_public(host, port, timeout, check_public=self._check_public)
+        if self.implicit_tls:
+            return tls_context().wrap_socket(sock, server_hostname=host)
+        return sock
 
     def starttls(self, *, context=None):
         return super().starttls(context=context or tls_context())
+
+    def secure(self) -> None:
+        """Encrypts the connection before anything secret is sent. STARTTLS
+        fails rather than falling back to plain text if the server doesn't
+        offer it."""
+        if not self.implicit_tls:
+            self.starttls()
 
 
 def host_and_port(url: str) -> tuple[str, int]:

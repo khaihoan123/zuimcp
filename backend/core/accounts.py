@@ -52,6 +52,34 @@ def connection_identity(service_type: str, creds: dict, with_version: bool = Fal
     return None
 
 
+# IMAP servers that open a Google or Microsoft mailbox; shown by provider name
+# instead of the host, which says little to the user or the agent.
+GOOGLE_IMAP_HOSTS = {"imap.gmail.com", "imap.googlemail.com"}
+MICROSOFT_IMAP_HOSTS = {"outlook.office365.com", "imap-mail.outlook.com"}
+
+
+def mailbox_server(service_type: str, creds: dict) -> str | None:
+    """Where a mailbox lives: "Google", "Microsoft" or the IMAP host. Two
+    accounts with the same address (e.g. old cPanel + new Google during a move)
+    are told apart by this."""
+    if service_type == "gmail":
+        return "Google"
+    if service_type != "imap":
+        return None
+    host = creds.get("host", "").strip().rstrip(".").casefold()
+    if host in GOOGLE_IMAP_HOSTS:
+        return "Google"
+    if host in MICROSOFT_IMAP_HOSTS:
+        return "Microsoft"
+    return host or None
+
+
+def default_mailbox_name(address: str, server: str | None, address_in_use: bool) -> str:
+    """The name of a mailbox the user didn't name: its address, plus where it
+    lives when another account already has that address."""
+    return f"{address} ({server})" if address_in_use and server else address
+
+
 def account_target(service_type: str, credentials_encrypted: str) -> str | None:
     """What an account points at, for the activity log (connection_identity)."""
     try:
@@ -104,6 +132,36 @@ def _needs_reauth_error(service: str, name: str) -> ValueError:
         f"The {service} account '{name}' needs to be reconnected: the provider refused its saved login. "
         f"The user can update the login (or reconnect) in the ZuiMCP dashboard, then retry."
     )
+
+
+def describe_account(account_id: int, name: str, service_type: str, creds: dict) -> str:
+    """One account on one line, the same style everywhere the agent gets a list:
+
+        account:14 · Work inbox · me@x.com (Google)
+        account:9 · me@x.com (mail.x.com)
+        account:3 · Live · me@x.com on shop.odoo.com (database shop)
+
+    `account` first, as the tool argument is named. The name only when the user
+    chose one: a default name (the address, or "address (server)") would just
+    repeat what follows."""
+    identity = connection_identity(service_type, creds)
+    server = mailbox_server(service_type, creds)
+    target = f"{identity} ({server})" if identity and server else identity
+    defaults = {identity, target, f"{creds.get('database')} ({creds.get('login')})"}
+    parts = [f"account:{account_id}"]
+    if name.strip() and name.strip() not in defaults:
+        parts.append(name.strip())
+    if target:
+        parts.append(target)
+    return " · ".join(parts)
+
+
+def _describe(row) -> str:
+    try:
+        creds = json.loads(decrypt_credentials(row.credentials_encrypted))
+    except Exception:
+        creds = {}
+    return describe_account(row.id, row.display_name, row.service_type, creds)
 
 
 def resolve_account(user_id: str, service: str, account: str | None, capability: str) -> Account:
@@ -172,7 +230,7 @@ def resolve_account(user_id: str, service: str, account: str | None, capability:
                 f"The user can grant it in the ZuiMCP dashboard, then retry."
             )
         options = "\n".join(
-            f"  - {r.display_name} (account: {r.id})"
+            f"  - {_describe(r)}"
             + (" — needs reconnecting, can't be used now" if r.status == "needs_reauth" else "")
             for r in permitted
         )
@@ -256,7 +314,11 @@ def list_user_accounts(user_id: str) -> list[dict]:
                 version=creds.get("version"),
             )
         if service == "email":
-            item["address"] = json.loads(decrypt_credentials(r.credentials_encrypted)).get("email")
+            creds = json.loads(decrypt_credentials(r.credentials_encrypted))
+            item["address"] = creds.get("email")
+            # Google / Microsoft / the IMAP host: tells apart two accounts with
+            # the same address on different servers.
+            item["server"] = mailbox_server(r.service_type, creds)
         accounts.append(item)
     return accounts
 

@@ -8,6 +8,7 @@
 	import { Label } from '$lib/components/ui/label';
 	import { Separator } from '$lib/components/ui/separator';
 	import ProviderButton from '$lib/components/provider-button.svelte';
+	import PasswordInput from '$lib/components/password-input.svelte';
 
 	let email = $state('');
 	let password = $state('');
@@ -59,9 +60,8 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<Label for="password">Password</Label>
-					<Input
+					<PasswordInput
 						id="password"
-						type="password"
 						bind:value={password}
 						required
 						autocomplete="current-password"

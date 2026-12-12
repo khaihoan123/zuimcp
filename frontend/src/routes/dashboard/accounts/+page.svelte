@@ -12,6 +12,12 @@
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Input } from '$lib/components/ui/input';
+	import PasswordInput from '$lib/components/password-input.svelte';
+	import MailSecurityAdvanced, {
+		securityPayload,
+		type MailSecurity,
+		type SecurityChoice
+	} from '$lib/components/mail-security-advanced.svelte';
 	import { Label } from '$lib/components/ui/label';
 	import { capabilityLabel, connectorFor, serviceCategories, sortPermissions } from '$lib/config';
 
@@ -23,6 +29,8 @@
 		status: string;
 		/** The mailbox address, or the Odoo login, host and database. */
 		identity: string | null;
+		/** Where a mailbox lives: "Google", "Microsoft" or the IMAP host. */
+		server: string | null;
 		/** Non-secret login settings to prefill the edit form (host, url, ...). */
 		settings: Record<string, string | number>;
 		permissions: Permission[];
@@ -71,6 +79,19 @@
 	let renameValue = $state('');
 
 	/** Groups accounts under the service category their connector belongs to. */
+	// Addresses connected more than once (on different servers, e.g. during a
+	// move from cPanel to Google): those cards also show the server.
+	let sharedAddresses = $derived.by(() => {
+		const seen = new Set<string>();
+		const shared = new Set<string>();
+		for (const c of connections) {
+			if (!c.server || !c.identity) continue;
+			const key = c.identity.trim().toLowerCase();
+			(seen.has(key) ? shared : seen).add(key);
+		}
+		return shared;
+	});
+
 	let grouped = $derived(
 		serviceCategories
 			.map((category) => ({
@@ -161,7 +182,15 @@
 	let editSaving = $state(false);
 	let editError = $state('');
 	let editName = $state('');
-	let imapEdit = $state({ host: '', port: 993, smtp_host: '', smtp_port: 587, password: '' });
+	let imapEdit = $state({
+		host: '',
+		port: 993,
+		security: 'auto' as SecurityChoice,
+		smtp_host: '',
+		smtp_port: 587,
+		smtp_security: 'auto' as SecurityChoice,
+		password: ''
+	});
 	let odooEdit = $state({ url: '', database: '', login: '', api_key: '' });
 
 	function startEdit(conn: Connection) {
@@ -172,8 +201,11 @@
 		imapEdit = {
 			host: String(s.host ?? ''),
 			port: Number(s.port ?? 993),
+			// Re-detected on save unless chosen under Advanced.
+			security: 'auto',
 			smtp_host: String(s.smtp_host ?? ''),
 			smtp_port: Number(s.smtp_port ?? 587),
+			smtp_security: 'auto',
 			password: ''
 		};
 		odooEdit = {
@@ -210,7 +242,11 @@
 				updated = await request(`/api/connections/${conn.id}`, 'PATCH', { display_name: name });
 			}
 			if (conn.service_type === 'imap') {
-				updated = await request(`/api/connections/${conn.id}/imap`, 'PUT', imapEdit);
+				updated = await request(`/api/connections/${conn.id}/imap`, 'PUT', {
+					...imapEdit,
+					security: securityPayload(imapEdit.security),
+					smtp_security: securityPayload(imapEdit.smtp_security)
+				});
 			} else if (conn.service_type === 'odoo') {
 				updated = await request(`/api/connections/${conn.id}/odoo`, 'PUT', odooEdit);
 			}
@@ -268,7 +304,12 @@
 						</button>
 					{/if}
 					{#if conn.identity}
-						<p class="truncate text-sm" title={conn.identity}>{conn.identity}</p>
+						<p class="truncate text-sm" title={conn.identity}>
+							{conn.identity}
+							{#if conn.server && sharedAddresses.has(conn.identity.trim().toLowerCase())}
+								<span class="text-muted-foreground">· {conn.server}</span>
+							{/if}
+						</p>
 					{/if}
 					<p class="flex items-center gap-1 text-sm text-muted-foreground">
 						{connector?.label ?? conn.service_type} ·
@@ -463,9 +504,8 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<Label for="edit_odoo_key">New API key</Label>
-					<Input
+					<PasswordInput
 						id="edit_odoo_key"
-						type="password"
 						bind:value={odooEdit.api_key}
 						placeholder="Leave empty to keep the current key"
 						autocomplete="off"
@@ -490,7 +530,13 @@
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<Label for="edit_port">Port</Label>
-						<Input id="edit_port" type="number" bind:value={imapEdit.port} required class="w-24" />
+						<Input
+							id="edit_port"
+							type="number"
+							bind:value={imapEdit.port}
+							required
+							class="w-24"
+						/>
 					</div>
 				</div>
 				<div class="flex gap-3">
@@ -509,11 +555,19 @@
 						/>
 					</div>
 				</div>
+				<MailSecurityAdvanced
+					idPrefix="edit_"
+					bind:security={imapEdit.security}
+					bind:smtpSecurity={imapEdit.smtp_security}
+					detected={{
+						security: editing.settings?.security as MailSecurity | undefined,
+						smtp_security: editing.settings?.smtp_security as MailSecurity | undefined
+					}}
+				/>
 				<div class="flex flex-col gap-1.5">
 					<Label for="edit_password">New password</Label>
-					<Input
+					<PasswordInput
 						id="edit_password"
-						type="password"
 						bind:value={imapEdit.password}
 						placeholder="Leave empty to keep the current password"
 						autocomplete="off"

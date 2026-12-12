@@ -137,6 +137,7 @@ def test_list_accounts_shows_grants_and_address():
             "provider": "imap",
             "allowed": ["email.read", "email.send"],
             "address": "work@example.com",
+            "server": "imap.example.com",
         }
     ]
 
@@ -186,8 +187,8 @@ def test_broken_account_still_makes_account_required():
 
     with pytest.raises(ValueError, match="`account` is required") as err:
         resolve_account(user, "email", None, "email.send")
-    assert "Work (account: " in str(err.value)
-    assert f"Home (account: {home}) — needs reconnecting" in str(err.value)
+    assert " · Work · work@example.com (imap.example.com)\n" in str(err.value)
+    assert f"account:{home} · Home · home@example.com (imap.example.com) — needs reconnecting" in str(err.value)
     assert email_of(user, "Work", "email.send") == "work@example.com"
 
 
@@ -223,3 +224,30 @@ def test_broken_odoo_account_also_makes_account_required():
         resolve_account(user, "odoo", "Test shop", "odoo.read")
     assert resolve_account(user, "odoo", "Shop", "odoo.read").name == "Shop"
 
+
+
+@pytest.mark.parametrize("service_type, host, expected", [
+    ("gmail", "", "Google"),
+    ("imap", "IMAP.gmail.com.", "Google"),
+    ("imap", "outlook.office365.com", "Microsoft"),
+    ("imap", "mail.example.com", "mail.example.com"),
+    ("odoo", "", None),
+])
+def test_mailbox_server(service_type, host, expected):
+    from core.accounts import mailbox_server
+    assert mailbox_server(service_type, {"host": host}) == expected
+
+
+@pytest.mark.parametrize("name, service_type, creds, expected", [
+    ("Work inbox", "imap", {"email": "me@x.com", "host": "imap.gmail.com"}, "account:14 · Work inbox · me@x.com (Google)"),
+    # Default names repeat what follows, so they're left out.
+    ("me@x.com", "imap", {"email": "me@x.com", "host": "mail.x.com"}, "account:14 · me@x.com (mail.x.com)"),
+    ("me@x.com (Google)", "gmail", {"email": "me@x.com"}, "account:14 · me@x.com (Google)"),
+    (" Live ", "odoo", {"login": "me", "url": "https://shop.odoo.com", "database": "shop"},
+     "account:14 · Live · me on shop.odoo.com (database shop)"),
+    ("shop (me)", "odoo", {"login": "me", "url": "https://shop.odoo.com", "database": "shop"},
+     "account:14 · me on shop.odoo.com (database shop)"),
+])
+def test_describe_account(name, service_type, creds, expected):
+    from core.accounts import describe_account
+    assert describe_account(14, name, service_type, creds) == expected

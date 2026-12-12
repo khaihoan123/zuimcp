@@ -13,7 +13,9 @@ def send_message(creds: dict, msg: Message) -> None:
     smtp_port = creds.get("smtp_port", 587)
     # Checked and pinned at every connect (core.net), not just when the account
     # was saved: DNS can change after the fact.
-    with PublicSMTP(creds["smtp_host"], smtp_port, check_public=not creds["local"]) as smtp:
-        smtp.starttls()
+    # smtp_security is missing on accounts saved before it existed; None picks by port.
+    with PublicSMTP(creds["smtp_host"], smtp_port, check_public=not creds["local"],
+                    security=creds.get("smtp_security")) as smtp:
+        smtp.secure()
         smtp.login(creds["email"], creds["password"])
         smtp.send_message(msg)

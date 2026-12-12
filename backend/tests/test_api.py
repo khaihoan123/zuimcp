@@ -1,7 +1,9 @@
 import json
+import ssl
 
 import pytest
 from fastapi.testclient import TestClient
+from imap_tools.errors import MailboxLoginError
 
 from api import connections
 from core.security import decrypt_credentials
@@ -42,7 +44,7 @@ class FakeMailBox:
 
 
 class FakeSMTP(FakeMailBox):
-    def starttls(self):
+    def secure(self):
         pass
 
 
@@ -217,6 +219,31 @@ def test_same_address_on_another_server_or_for_another_user_is_allowed(db, fake_
     assert other_user.json()["same_address_as"] == []
 
 
+def test_unnamed_mailbox_is_named_after_its_address(fake_mail_servers):
+    alice = make_user("alice")
+    client = logged_in(alice)
+    unnamed = {**NEW_ACCOUNT, "display_name": ""}
+
+    first = client.post("/api/connections/imap", json=unnamed)
+    # Same address on Google: the name says where it lives, so the two differ.
+    second = client.post("/api/connections/imap", json={**unnamed, "host": "imap.gmail.com"})
+
+    assert first.json()["display_name"] == NEW_ACCOUNT["email"]
+    assert second.json()["display_name"] == f"{NEW_ACCOUNT['email']} (Google)"
+    assert (first.json()["server"], second.json()["server"]) == ("imap.example.com", "Google")
+
+
+def test_display_name_is_optional_and_trimmed(fake_mail_servers):
+    alice = make_user("alice")
+    body = {k: v for k, v in NEW_ACCOUNT.items() if k != "display_name"}
+
+    unnamed = logged_in(alice).post("/api/connections/imap", json=body)
+    named = logged_in(make_user("bob")).post("/api/connections/imap", json={**body, "display_name": "  Work  "})
+
+    assert unnamed.status_code == 201 and unnamed.json()["display_name"] == NEW_ACCOUNT["email"]
+    assert named.json()["display_name"] == "Work"
+
+
 @pytest.mark.parametrize("host", ["imap.gmail.com", "imap.googlemail.com"])
 def test_google_imap_for_a_connected_gmail_is_refused(db, fake_mail_servers, host):
     # IMAP on Google's own server is the same mailbox as the Gmail account.
@@ -337,8 +364,93 @@ def test_list_includes_settings_for_the_edit_form_without_secrets(db):
     item = logged_in(alice).get("/api/connections").json()[0]
 
     assert item["settings"] == {"host": "imap.example.com", "port": 993, "email": "work@example.com",
-                                "smtp_host": "imap.example.com", "smtp_port": 587}
+                                "smtp_host": "imap.example.com", "smtp_port": 587,
+                                # Not saved on this older account: filled in from the ports.
+                                "security": "ssl", "smtp_security": "starttls"}
     assert "secret" not in json.dumps(item)
+
+
+# --- SMTP security (TLS from the start, or STARTTLS) ---------------------------
+
+
+@pytest.fixture
+def imap_calls(monkeypatch, fake_mail_servers):
+    """The security each IMAP connection was opened with."""
+    calls = []
+
+    class RecordingMailBox(FakeMailBox):
+        def __init__(self, host, port, security=None, **kwargs):
+            calls.append((port, security))
+
+    monkeypatch.setattr(connections, "PublicMailBox", RecordingMailBox)
+    return calls
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ({"port": 993}, "ssl"),
+    ({"port": 143}, "starttls"),
+    ({"port": 143, "security": "ssl"}, "ssl"),
+])
+def test_new_account_uses_and_saves_imap_security(db, imap_calls, body, expected):
+    alice = make_user("alice")
+    res = logged_in(alice).post("/api/connections/imap", json={**NEW_ACCOUNT, **body})
+
+    assert res.status_code == 201
+    assert imap_calls == [(body["port"], expected)]
+    assert stored_creds(db, res.json()["id"])["security"] == expected
+    assert res.json()["settings"]["security"] == expected
+
+
+@pytest.fixture
+def smtp_calls(monkeypatch, fake_mail_servers):
+    """The security each SMTP connection was opened with."""
+    calls = []
+
+    class RecordingSMTP(FakeSMTP):
+        def __init__(self, host, port, security=None, **kwargs):
+            calls.append((port, security))
+
+    monkeypatch.setattr(connections, "PublicSMTP", RecordingSMTP)
+    return calls
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ({"smtp_port": 465}, "ssl"),
+    ({"smtp_port": 587}, "starttls"),
+    ({"smtp_port": 2525, "smtp_security": "ssl"}, "ssl"),
+    ({"smtp_port": 465, "smtp_security": "starttls"}, "starttls"),
+])
+def test_new_account_uses_and_saves_smtp_security(db, smtp_calls, body, expected):
+    alice = make_user("alice")
+    res = logged_in(alice).post("/api/connections/imap", json={**NEW_ACCOUNT, **body})
+
+    assert res.status_code == 201
+    assert smtp_calls == [(body["smtp_port"], expected)]
+    assert stored_creds(db, res.json()["id"])["smtp_security"] == expected
+    assert res.json()["settings"]["smtp_security"] == expected
+
+
+@pytest.mark.parametrize("field", ["security", "smtp_security"])
+def test_there_is_no_unencrypted_option(db, fake_mail_servers, field):
+    alice = make_user("alice")
+    res = logged_in(alice).post("/api/connections/imap", json={**NEW_ACCOUNT, field: "none"})
+    assert res.status_code == 422
+
+
+def test_editing_smtp_security_is_logged(db, smtp_calls):
+    alice = make_user("alice")
+    cid = make_connection(alice)  # older account: no smtp_security saved, port 587
+
+    res = logged_in(alice).put(f"/api/connections/{cid}/imap",
+                               json={**EDIT_IMAP, "smtp_port": 465, "smtp_security": "ssl"})
+
+    assert res.status_code == 200
+    assert smtp_calls == [(465, "ssl")]
+    assert stored_creds(db, cid)["smtp_security"] == "ssl"
+    detail = db.query(AuditLog).filter(AuditLog.action == "account.login_updated").one().detail
+    assert "SMTP security starttls → ssl" in detail
+    # IMAP security wasn't saved on this older account and didn't change.
+    assert "IMAP security" not in detail
 
 
 def test_new_password_fixes_an_account_whose_login_was_refused(db, fake_mail_servers):
@@ -391,3 +503,106 @@ def test_cannot_edit_another_users_account_or_the_wrong_type(db, fake_mail_serve
     res = logged_in(alice).put(f"/api/connections/{cid}/odoo",
                                json={"url": "https://x.example.com", "database": "d", "login": "l"})
     assert res.status_code == 400
+
+
+# --- auto-detecting the security -----------------------------------------------
+
+
+@pytest.fixture
+def servers(monkeypatch, fake_mail_servers):
+    """Fake IMAP/SMTP servers that only accept the given security, recording
+    every attempt as (protocol, security)."""
+    state = {"imap": "ssl", "smtp": "ssl", "imap_error": ssl.SSLError("wrong version number"),
+             "smtp_error": ssl.SSLError("wrong version number"), "login_ok": True, "tried": []}
+
+    class Box(FakeMailBox):
+        def __init__(self, host, port, security=None, **kw):
+            state["tried"].append(("imap", security))
+            if security != state["imap"]:
+                raise state["imap_error"]
+
+        def login(self, *args):
+            if not state["login_ok"]:
+                raise MailboxLoginError(("NO", [b"bad credentials"]), "OK")
+            return self
+
+    class Smtp(FakeSMTP):
+        def __init__(self, host, port, security=None, **kw):
+            self.security = security
+            state["tried"].append(("smtp", security))
+
+        def secure(self):
+            if self.security != state["smtp"]:
+                raise state["smtp_error"]
+
+        def close(self):
+            pass
+
+        def login(self, *args):
+            pass
+
+    monkeypatch.setattr(connections, "PublicMailBox", Box)
+    monkeypatch.setattr(connections, "PublicSMTP", Smtp)
+    return state
+
+
+def test_security_is_detected_and_saved(db, servers):
+    # Unusual setup: IMAP on 143 but TLS from the start, SMTP on 465 but STARTTLS.
+    servers["imap"], servers["smtp"] = "ssl", "starttls"
+    alice = make_user("alice")
+
+    res = logged_in(alice).post("/api/connections/imap", json={**NEW_ACCOUNT, "port": 143, "smtp_port": 465})
+
+    assert res.status_code == 201
+    # The port's usual method first, then the other.
+    assert servers["tried"] == [("imap", "starttls"), ("imap", "ssl"), ("smtp", "ssl"), ("smtp", "starttls")]
+    creds = stored_creds(db, res.json()["id"])
+    assert (creds["security"], creds["smtp_security"]) == ("ssl", "starttls")
+
+
+def test_usual_method_needs_one_try(db, servers):
+    servers["imap"], servers["smtp"] = "ssl", "starttls"
+    res = logged_in(make_user("alice")).post("/api/connections/imap", json=NEW_ACCOUNT)  # 993, 587
+
+    assert res.status_code == 201
+    assert servers["tried"] == [("imap", "ssl"), ("smtp", "starttls")]
+
+
+def test_chosen_security_is_not_second_guessed(db, servers):
+    servers["imap"] = "ssl"
+    res = logged_in(make_user("alice")).post("/api/connections/imap",
+                                             json={**NEW_ACCOUNT, "security": "starttls"})
+
+    assert res.status_code == 400
+    assert servers["tried"] == [("imap", "starttls")]
+
+
+def test_bad_certificate_is_not_retried(db, servers):
+    servers["imap"] = "starttls"  # so the first try (ssl, port 993) fails...
+    servers["imap_error"] = ssl.SSLCertVerificationError("hostname mismatch")  # ...on the certificate
+
+    res = logged_in(make_user("alice")).post("/api/connections/imap", json=NEW_ACCOUNT)
+
+    assert res.status_code == 400
+    assert "certificate" in res.json()["detail"]
+    assert servers["tried"] == [("imap", "ssl")]
+
+
+def test_wrong_password_is_not_retried(db, servers):
+    servers["login_ok"] = False
+
+    res = logged_in(make_user("alice")).post("/api/connections/imap", json=NEW_ACCOUNT)
+
+    assert res.status_code == 400
+    assert res.json()["detail"] == "IMAP login failed — check the email and password"
+    assert servers["tried"] == [("imap", "ssl")]
+
+
+def test_neither_method_connects(db, servers):
+    servers["imap"] = "nothing works"
+
+    res = logged_in(make_user("alice")).post("/api/connections/imap", json=NEW_ACCOUNT)
+
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Could not connect to the IMAP server — check the host and port"
+    assert servers["tried"] == [("imap", "ssl"), ("imap", "starttls")]

@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { jwt } from 'better-auth/plugins';
+import { haveIBeenPwned, jwt } from 'better-auth/plugins';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
@@ -116,6 +116,15 @@ export const auth = betterAuth({
 			fetchClientMetadataResource,
 			// MCP's profile: the document must have client_name and redirect_uris.
 			metadataProfile: 'mcp-2026-07-28'
+		}),
+		// Refuses new passwords (sign-up, change, reset) that appear in known
+		// data leaks, via the free Pwned Passwords service. Only the first 5
+		// characters of the password's SHA-1 hash are sent, never the password.
+		// If the service can't be reached, sign-up fails with "Failed to check
+		// password" rather than letting an unchecked password through.
+		haveIBeenPwned({
+			customPasswordCompromisedMessage:
+				'This password has appeared in a data leak, so it isn’t safe to use. Please choose a different one.'
 		})
 	]
 });

@@ -201,6 +201,7 @@ def test_list_accounts_shows_gmail_address():
             "provider": "gmail",
             "allowed": ["email.read"],
             "address": "Me@Gmail.com",
+            "server": "Google",
         }
     ]
 
@@ -563,7 +564,7 @@ def test_named_account_needing_reauth_says_so_even_with_other_accounts():
     # user may have meant Personal.
     with pytest.raises(ValueError, match="`account` is required") as err:
         resolve_account(user, "email", None, "email.read")
-    assert "Personal (account: " in str(err.value) and "needs reconnecting" in str(err.value)
+    assert " · Personal · me@gmail.com (Google) — needs reconnecting" in str(err.value) and "needs reconnecting" in str(err.value)
 
 
 def test_temporary_refresh_failure_keeps_the_connection_active(as_user, google):

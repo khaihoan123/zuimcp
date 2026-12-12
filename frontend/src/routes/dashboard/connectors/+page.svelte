@@ -9,6 +9,11 @@
 	import * as Card from '$lib/components/ui/card';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Input } from '$lib/components/ui/input';
+	import PasswordInput from '$lib/components/password-input.svelte';
+	import MailSecurityAdvanced, {
+		securityPayload,
+		type SecurityChoice
+	} from '$lib/components/mail-security-advanced.svelte';
 	import { Label } from '$lib/components/ui/label';
 	import { serviceCategories, type Connector } from '$lib/config';
 
@@ -33,14 +38,17 @@
 		display_name: '',
 		host: '',
 		port: 993,
+		security: 'auto' as SecurityChoice,
 		email: '',
 		password: '',
 		smtp_host: '',
-		smtp_port: 587
+		smtp_port: 587,
+		smtp_security: 'auto' as SecurityChoice
 	});
 	/** True until the user edits smtp_host directly, so it tracks host for
 	 * providers that use the same base domain (mail.example.com for both). */
 	let smtpHostTouched = false;
+	let hostTouched = false;
 
 	/** Odoo 8 to 19 — the backend detects the version and picks the API. */
 	let odooForm = $state({ display_name: '', url: '', database: '', login: '', api_key: '' });
@@ -149,19 +157,54 @@
 			display_name: '',
 			host: '',
 			port: 993,
+			security: 'auto',
 			email: '',
 			password: '',
 			smtp_host: '',
-			smtp_port: 587
+			smtp_port: 587,
+			smtp_security: 'auto'
 		};
 		smtpHostTouched = false;
+		hostTouched = false;
 		odooForm = { display_name: '', url: '', database: '', login: '', api_key: '' };
 		dialogOpen = true;
 	}
 
+	// Providers whose servers we can fill in from the address alone. Others
+	// (company domains, cPanel, Workspace on a custom domain) are typed in.
+	const KNOWN_PROVIDERS: Record<string, { host: string; smtp_host: string; smtp_port: number }> = {
+		'gmail.com': { host: 'imap.gmail.com', smtp_host: 'smtp.gmail.com', smtp_port: 465 },
+		'googlemail.com': { host: 'imap.gmail.com', smtp_host: 'smtp.gmail.com', smtp_port: 465 },
+		'yahoo.com': { host: 'imap.mail.yahoo.com', smtp_host: 'smtp.mail.yahoo.com', smtp_port: 465 },
+		'icloud.com': { host: 'imap.mail.me.com', smtp_host: 'smtp.mail.me.com', smtp_port: 587 },
+		'me.com': { host: 'imap.mail.me.com', smtp_host: 'smtp.mail.me.com', smtp_port: 587 }
+	};
+
+	const domainOf = (address: string) => address.split('@')[1]?.trim().toLowerCase() ?? '';
+	const emailDomain = $derived(domainOf(form.email));
+
+	function onEmailInput(value: string) {
+		form.email = value;
+		if (hostTouched) return;
+		const known = KNOWN_PROVIDERS[domainOf(value)];
+		form.host = known?.host ?? '';
+		form.port = 993;
+		if (!smtpHostTouched) {
+			form.smtp_host = known?.smtp_host ?? '';
+			form.smtp_port = known?.smtp_port ?? 587;
+		}
+	}
+
+	// The SMTP server usually has the IMAP server's name, or "smtp." in place of "imap.".
+	function smtpHostFor(imapHost: string) {
+		if (imapHost.trim().toLowerCase() === 'outlook.office365.com') return 'smtp.office365.com';
+		return imapHost.replace(/^imap\./i, 'smtp.');
+	}
+
 	function onHostInput(value: string) {
+		hostTouched = true;
 		form.host = value;
-		if (!smtpHostTouched) form.smtp_host = value;
+		if (!smtpHostTouched) form.smtp_host = smtpHostFor(value);
 	}
 
 	function onSmtpHostInput(value: string) {
@@ -178,7 +221,15 @@
 			const res = await fetch(isOdoo ? '/api/connections/odoo' : '/api/connections/imap', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(isOdoo ? odooForm : form)
+				body: JSON.stringify(
+					isOdoo
+						? odooForm
+						: {
+								...form,
+								security: securityPayload(form.security),
+								smtp_security: securityPayload(form.smtp_security)
+							}
+				)
 			});
 			const body = await res.json();
 			if (!res.ok) throw new Error(body.detail ?? 'Could not connect');
@@ -322,16 +373,6 @@
 		<form class="flex flex-col gap-3" onsubmit={addConnection}>
 			{#if connecting?.id === 'odoo'}
 				<div class="flex flex-col gap-1.5">
-					<Label for="odoo_display_name">Display name</Label>
-					<Input
-						id="odoo_display_name"
-						type="text"
-						bind:value={odooForm.display_name}
-						placeholder="Live Odoo"
-						required
-					/>
-				</div>
-				<div class="flex flex-col gap-1.5">
 					<Label for="odoo_url">Odoo URL</Label>
 					<Input
 						id="odoo_url"
@@ -365,9 +406,8 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<Label for="odoo_api_key">API key (or password on Odoo 13 and older)</Label>
-					<Input
+					<PasswordInput
 						id="odoo_api_key"
-						type="password"
 						bind:value={odooForm.api_key}
 						required
 						autocomplete="off"
@@ -380,16 +420,43 @@
 						your agent. Your agent gets that Odoo user's access rights, limited further by what you allow here.
 					</p>
 				</div>
+				<div class="flex flex-col gap-1.5">
+					<Label for="odoo_display_name">
+						Display name <span class="font-normal text-muted-foreground">(optional)</span>
+					</Label>
+					<Input
+						id="odoo_display_name"
+						type="text"
+						bind:value={odooForm.display_name}
+						placeholder={odooForm.database.trim() && odooForm.login.trim()
+							? `${odooForm.database.trim()} (${odooForm.login.trim()})`
+							: 'Defaults to database (login)'}
+					/>
+				</div>
 			{:else}
 				<div class="flex flex-col gap-1.5">
-					<Label for="display_name">Display name</Label>
+					<Label for="email">Email address</Label>
 					<Input
-						id="display_name"
-						type="text"
-						bind:value={form.display_name}
-						placeholder="Work inbox"
+						id="email"
+						type="email"
+						value={form.email}
+						oninput={(e) => onEmailInput(e.currentTarget.value)}
+						placeholder="you@example.com"
 						required
+						autocomplete="off"
 					/>
+				</div>
+				<div class="flex flex-col gap-1.5">
+					<Label for="password">Password</Label>
+					<PasswordInput
+						id="password"
+						bind:value={form.password}
+						required
+						autocomplete="off"
+					/>
+					<p class="text-xs text-muted-foreground">
+						Gmail, Yahoo and iCloud need an app password, not your normal one.
+					</p>
 				</div>
 				<div class="flex gap-3">
 					<div class="flex flex-1 flex-col gap-1.5">
@@ -399,13 +466,19 @@
 							type="text"
 							value={form.host}
 							oninput={(e) => onHostInput(e.currentTarget.value)}
-							placeholder="mail.example.com"
+							placeholder={emailDomain ? `mail.${emailDomain}` : 'mail.example.com'}
 							required
 						/>
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<Label for="port">Port</Label>
-						<Input id="port" type="number" bind:value={form.port} required class="w-24" />
+						<Input
+							id="port"
+							type="number"
+							bind:value={form.port}
+							required
+							class="w-24"
+						/>
 					</div>
 				</div>
 				<div class="flex gap-3">
@@ -416,27 +489,35 @@
 							type="text"
 							value={form.smtp_host}
 							oninput={(e) => onSmtpHostInput(e.currentTarget.value)}
-							placeholder="mail.example.com"
+							placeholder={emailDomain ? `mail.${emailDomain}` : 'mail.example.com'}
 							required
 						/>
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<Label for="smtp_port">Port</Label>
-						<Input id="smtp_port" type="number" bind:value={form.smtp_port} required class="w-24" />
+						<Input
+							id="smtp_port"
+							type="number"
+							bind:value={form.smtp_port}
+							required
+							class="w-24"
+						/>
 					</div>
 				</div>
+				<MailSecurityAdvanced
+					idPrefix=""
+					bind:security={form.security}
+					bind:smtpSecurity={form.smtp_security}
+				/>
 				<div class="flex flex-col gap-1.5">
-					<Label for="email">Email address</Label>
-					<Input id="email" type="email" bind:value={form.email} required autocomplete="off" />
-				</div>
-				<div class="flex flex-col gap-1.5">
-					<Label for="password">Password</Label>
+					<Label for="display_name">
+						Display name <span class="font-normal text-muted-foreground">(optional)</span>
+					</Label>
 					<Input
-						id="password"
-						type="password"
-						bind:value={form.password}
-						required
-						autocomplete="off"
+						id="display_name"
+						type="text"
+						bind:value={form.display_name}
+						placeholder={form.email.trim() || 'Defaults to the email address'}
 					/>
 				</div>
 			{/if}
