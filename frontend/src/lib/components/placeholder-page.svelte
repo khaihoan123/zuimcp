@@ -18,9 +18,9 @@
 	<title>{title}</title>
 </svelte:head>
 
-<section class="mx-auto w-full max-w-3xl px-6 py-24 text-center">
-	<h1 class="text-4xl font-semibold tracking-tight">{title}</h1>
-	<p class="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">{blurb}</p>
+<section class="mx-auto w-full max-w-3xl px-4 py-16 text-center sm:px-6 sm:py-24">
+	<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+	<p class="mx-auto mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">{blurb}</p>
 	{#if note}
 		<p class="mx-auto mt-6 max-w-md rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
 			{note}

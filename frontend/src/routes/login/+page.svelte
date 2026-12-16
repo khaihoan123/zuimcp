@@ -30,7 +30,7 @@
 	}
 </script>
 
-<main class="flex min-h-screen flex-col items-center justify-center gap-6 p-6">
+<main class="flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-8 sm:p-6">
 	<a
 		class="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
 		href="/"

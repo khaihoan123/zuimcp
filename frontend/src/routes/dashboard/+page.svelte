@@ -57,11 +57,11 @@
 <div class="mx-auto max-w-4xl">
 	<h1 class="text-2xl font-semibold">Overview</h1>
 	<p class="mt-2 text-sm text-muted-foreground">
-		What your AI agent can currently reach through {data.user?.email}.
+		What your AI agent can currently reach through <span class="break-words">{data.user?.email}</span>.
 	</p>
 
 	<!-- Stats -->
-	<div class="mt-8 grid gap-4 sm:grid-cols-3">
+	<div class="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-3 sm:gap-4">
 		<Card.Root>
 			<Card.Content>
 				<p class="text-sm text-muted-foreground">Connected accounts</p>
@@ -94,7 +94,7 @@
 		<h2 class="text-sm font-medium tracking-wide text-muted-foreground uppercase">
 			Connected accounts
 		</h2>
-		<Button href="/dashboard/accounts" variant="outline" size="sm">
+		<Button href="/dashboard/connectors" variant="outline" size="sm">
 			Manage
 			<ArrowRightIcon />
 		</Button>
@@ -121,7 +121,7 @@
 				{@const connector = connectorFor(conn.service_type)}
 				<li>
 					<Card.Root>
-						<Card.Content class="flex items-center gap-4">
+						<Card.Content class="flex items-center gap-3 sm:gap-4">
 							{#if connector}
 								<ConnectorIcon {connector} />
 							{/if}
@@ -129,9 +129,13 @@
 								<p class="truncate font-medium">
 									{conn.display_name}
 									{#if conn.identity}
-										<span class="font-normal text-muted-foreground">· {conn.identity}</span>
+										<span class="hidden font-normal text-muted-foreground sm:inline">· {conn.identity}</span>
 									{/if}
 								</p>
+								<!-- Phones: the identity gets its own line instead of being cut off. -->
+								{#if conn.identity}
+									<p class="truncate text-sm text-muted-foreground sm:hidden">{conn.identity}</p>
+								{/if}
 								<p class="truncate text-sm text-muted-foreground">
 									{#if conn.permissions.some((p) => p.allowed)}
 										{sortPermissions(conn.permissions.filter((p) => p.allowed))
@@ -161,7 +165,7 @@
 		</Button>
 	</div>
 	<Card.Root>
-		<Card.Content class="flex items-start gap-4">
+		<Card.Content class="flex items-start gap-3 sm:gap-4">
 			<span class="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
 				<ScrollTextIcon class="size-5" />
 			</span>

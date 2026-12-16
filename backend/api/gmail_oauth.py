@@ -58,7 +58,7 @@ router = APIRouter(prefix=PREFIX, tags=["connections"])
 
 STATE_COOKIE = "zui_gmail_oauth"
 STATE_TTL = 600  # seconds the user has to finish Google's consent screen
-DASHBOARD_PATH = "/dashboard/connectors"
+DASHBOARD_PATH = "/dashboard/connectors/gmail"
 GMAIL_PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 
 # Same capabilities as an IMAP mailbox, so the tools work identically.

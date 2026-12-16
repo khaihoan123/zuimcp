@@ -23,7 +23,7 @@
 	<header
 		class="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60"
 	>
-		<nav class="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-6">
+		<nav class="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-4 sm:gap-6 sm:px-6">
 			<Brand />
 
 			<!-- Desktop nav -->
@@ -113,7 +113,7 @@
 
 		<!-- Mobile panel -->
 		{#if mobileOpen}
-			<div class="border-t border-border/60 bg-background px-6 py-4 md:hidden">
+			<div class="border-t border-border/60 bg-background px-4 py-4 sm:px-6 md:hidden">
 				<p class="px-1 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
 					Products
 				</p>
@@ -157,7 +157,7 @@
 	</main>
 
 	<footer class="border-t border-border/60">
-		<div class="mx-auto w-full max-w-6xl px-6 py-12">
+		<div class="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
 			<div class="flex flex-col gap-8 sm:flex-row sm:justify-between">
 				<div class="max-w-xs">
 					<Brand />

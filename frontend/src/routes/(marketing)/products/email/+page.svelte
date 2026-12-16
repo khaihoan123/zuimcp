@@ -25,12 +25,12 @@
 	/>
 </svelte:head>
 
-<section class="mx-auto w-full max-w-4xl px-6 py-20">
+<section class="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6 sm:py-20">
 	<p class="text-sm font-medium text-primary">Email</p>
-	<h1 class="mt-3 text-4xl font-semibold tracking-tight">
+	<h1 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
 		Your mailbox, with a permission dial
 	</h1>
-	<p class="mt-5 max-w-2xl text-lg text-muted-foreground">
+	<p class="mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">
 		Connect a mailbox once, then decide exactly what your AI agent may do with it. Messages are read
 		live at request time — we never copy your mail into our database.
 	</p>
@@ -41,7 +41,7 @@
 		</Button>
 	</div>
 
-	<h2 class="mt-20 text-2xl font-semibold tracking-tight">Providers</h2>
+	<h2 class="mt-14 text-xl font-semibold tracking-tight sm:mt-20 sm:text-2xl">Providers</h2>
 	<div class="mt-6 grid gap-4 sm:grid-cols-3">
 		{#each providers as provider (provider.name)}
 			<div class="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
@@ -61,7 +61,7 @@
 		{/each}
 	</div>
 
-	<h2 class="mt-16 text-2xl font-semibold tracking-tight">Capabilities you control</h2>
+	<h2 class="mt-12 text-xl font-semibold tracking-tight sm:mt-16 sm:text-2xl">Capabilities you control</h2>
 	<p class="mt-2 text-muted-foreground">
 		Each one is an independent toggle, per connected account. Everything starts off.
 	</p>

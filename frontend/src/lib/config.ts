@@ -59,6 +59,8 @@ export type Connector = {
 	/** Set for OAuth connectors: Connect sends the browser here instead of
 	 * opening the credentials form. */
 	oauthStart?: string;
+	/** Shown on the connector's page: what to have ready before connecting. */
+	setupHint?: string;
 };
 
 export type ServiceCategory = {
@@ -80,7 +82,9 @@ export const serviceCategories: ServiceCategory[] = [
 				description: 'Any standards-compliant mailbox, using an app password.',
 				availability: 'available',
 				icon: 'server',
-				accent: 'bg-indigo-500/10 text-indigo-500 dark:text-indigo-400'
+				accent: 'bg-indigo-500/10 text-indigo-500 dark:text-indigo-400',
+				setupHint:
+					'You need the mail server names (your host shows them, e.g. mail.yourdomain.com) and the mailbox password. Gmail, Yahoo and iCloud need an app password, made in the account\'s security settings.'
 			},
 			{
 				id: 'gmail',
@@ -89,7 +93,8 @@ export const serviceCategories: ServiceCategory[] = [
 				availability: 'available',
 				icon: 'mail',
 				accent: 'bg-red-500/10 text-red-500 dark:text-red-400',
-				oauthStart: '/api/connections/gmail/oauth/start'
+				oauthStart: '/api/connections/gmail/oauth/start',
+				setupHint: 'You sign in on Google\'s own page. ZuiMCP never sees your Google password.'
 			},
 			{
 				id: 'ms_graph',
@@ -112,7 +117,9 @@ export const serviceCategories: ServiceCategory[] = [
 				description: 'Odoo 8 to 19 — Online, Odoo.sh or self-hosted, Community or Enterprise.',
 				availability: 'available',
 				icon: 'building',
-				accent: 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+				accent: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+				setupHint:
+					'You need the Odoo URL, the database name, a login and an API key for that login (Odoo 14 and newer).'
 			}
 		]
 	}
@@ -146,6 +153,28 @@ export const capabilityLabels: Record<string, string> = {
 export function capabilityLabel(capability: string): string {
 	return capabilityLabels[capability] ?? capability;
 }
+
+/** One-click permission sets offered right after connecting an account, by
+ * the capability prefix ("email", "odoo"). Each lists what it turns on;
+ * everything else is turned off. */
+export const permissionPresets: Record<string, { label: string; capabilities: string[] }[]> = {
+	email: [
+		{ label: 'Read only', capabilities: ['email.read', 'email.search'] },
+		{
+			label: 'Read & draft',
+			capabilities: ['email.read', 'email.search', 'email.mark_seen', 'email.draft']
+		},
+		{
+			label: 'Everything',
+			capabilities: ['email.read', 'email.search', 'email.mark_seen', 'email.draft', 'email.send']
+		}
+	],
+	odoo: [
+		{ label: 'Read only', capabilities: ['odoo.read'] },
+		{ label: 'Read & edit', capabilities: ['odoo.read', 'odoo.create', 'odoo.write'] },
+		{ label: 'Everything', capabilities: ['odoo.read', 'odoo.create', 'odoo.write', 'odoo.delete'] }
+	]
+};
 
 /** Human labels for the `status` field on an /api/audit-log entry. */
 export const auditStatusLabels: Record<string, string> = {

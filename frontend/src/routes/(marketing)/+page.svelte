@@ -63,7 +63,7 @@
 		class="pointer-events-none absolute inset-x-0 -top-40 -z-10 h-96 bg-gradient-to-b from-primary/15 to-transparent blur-3xl"
 	></div>
 	<div
-		class="mx-auto grid w-full max-w-6xl gap-12 px-6 py-20 lg:grid-cols-2 lg:items-center lg:py-28"
+		class="mx-auto grid w-full max-w-6xl gap-10 px-4 py-12 sm:gap-12 sm:px-6 sm:py-20 lg:grid-cols-2 lg:items-center lg:py-28"
 	>
 		<div>
 			<p
@@ -72,10 +72,10 @@
 				<PlugIcon class="size-3.5" />
 				Works with any MCP-compatible agent
 			</p>
-			<h1 class="text-4xl leading-tight font-semibold tracking-tight sm:text-5xl">
+			<h1 class="text-3xl leading-tight font-semibold tracking-tight sm:text-5xl">
 				Connect your tools to AI — <span class="text-primary">on your terms</span>
 			</h1>
-			<p class="mt-5 max-w-lg text-lg text-muted-foreground">
+			<p class="mt-5 max-w-lg text-base text-muted-foreground sm:text-lg">
 				One place to connect the accounts your AI agent needs — email today, your ERP and more next
 				— and decide exactly what it's allowed to do with each. Read but not send. Search but not
 				write. You choose, per account.
@@ -145,12 +145,12 @@
 
 <!-- Services -->
 <section class="border-t border-border/60">
-	<div class="mx-auto w-full max-w-6xl px-6 py-20">
-		<h2 class="text-center text-3xl font-semibold tracking-tight">One platform, many services</h2>
+	<div class="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+		<h2 class="text-center text-2xl font-semibold tracking-tight sm:text-3xl">One platform, many services</h2>
 		<p class="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
 			Every service works the same way: connect the account, then pick its capabilities.
 		</p>
-		<div class="mx-auto mt-12 grid max-w-3xl gap-4 sm:grid-cols-2">
+		<div class="mx-auto mt-10 grid max-w-3xl gap-4 sm:mt-12 sm:grid-cols-2">
 			{#each products as product (product.label)}
 				{#if product.href}
 					<a
@@ -184,12 +184,12 @@
 
 <!-- Features -->
 <section class="border-t border-border/60 bg-card/40">
-	<div class="mx-auto w-full max-w-6xl px-6 py-20">
-		<h2 class="text-center text-3xl font-semibold tracking-tight">Built for cautious people</h2>
+	<div class="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+		<h2 class="text-center text-2xl font-semibold tracking-tight sm:text-3xl">Built for cautious people</h2>
 		<p class="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
 			Handing an AI agent your business data should not mean handing over everything at once.
 		</p>
-		<div class="mt-12 grid gap-6 md:grid-cols-3">
+		<div class="mt-10 grid gap-4 sm:mt-12 sm:gap-6 md:grid-cols-3">
 			{#each features as feature (feature.title)}
 				<div class="rounded-xl bg-card p-6 ring-1 ring-foreground/10">
 					<span class="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -205,9 +205,9 @@
 
 <!-- How it works -->
 <section class="border-t border-border/60">
-	<div class="mx-auto w-full max-w-6xl px-6 py-20">
-		<h2 class="text-center text-3xl font-semibold tracking-tight">Three steps to connected</h2>
-		<ol class="mt-12 grid gap-8 md:grid-cols-3">
+	<div class="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+		<h2 class="text-center text-2xl font-semibold tracking-tight sm:text-3xl">Three steps to connected</h2>
+		<ol class="mt-10 grid gap-8 sm:mt-12 md:grid-cols-3">
 			{#each steps as step, i (step.title)}
 				<li>
 					<span
@@ -225,8 +225,8 @@
 
 <!-- Final CTA -->
 <section class="border-t border-border/60 bg-card/40">
-	<div class="mx-auto w-full max-w-3xl px-6 py-20 text-center">
-		<h2 class="text-3xl font-semibold tracking-tight">Ready to connect your first account?</h2>
+	<div class="mx-auto w-full max-w-3xl px-4 py-14 text-center sm:px-6 sm:py-20">
+		<h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">Ready to connect your first account?</h2>
 		<p class="mt-3 text-muted-foreground">
 			Set it up in a couple of minutes, and revoke access just as fast.
 		</p>

@@ -8,7 +8,6 @@
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import PlugIcon from '@lucide/svelte/icons/plug';
-	import UserRoundIcon from '@lucide/svelte/icons/user-round';
 	import * as Avatar from '$lib/components/ui/avatar';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 
@@ -17,12 +16,6 @@
 	const navItems = [
 		{ href: '/dashboard', label: 'Overview', icon: LayoutDashboardIcon, exact: true },
 		{ href: '/dashboard/connectors', label: 'Connectors', icon: PlugIcon, exact: false },
-		{
-			href: '/dashboard/accounts',
-			label: 'Connected accounts',
-			icon: UserRoundIcon,
-			exact: false
-		},
 		{ href: '/dashboard/activity', label: 'Activity', icon: HistoryIcon, exact: false }
 	];
 
@@ -44,15 +37,15 @@
 
 <div class="flex min-h-screen flex-col">
 	<header class="border-b border-border bg-card">
-		<div class="flex h-16 items-center gap-4 px-6">
-			<Brand />
+		<div class="flex h-16 items-center gap-3 px-4 sm:gap-4 sm:px-6">
+			<Brand class="shrink-0" />
 			<div class="flex min-w-0 flex-1 justify-end">
 				<McpEndpoint url={data.mcpEndpoint} />
 			</div>
 
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger
-					class="flex items-center gap-2 rounded-full p-1 pr-2.5 transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="flex shrink-0 items-center gap-2 rounded-full p-1 transition-colors sm:pr-2.5 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
 					aria-label="Account menu"
 				>
 					<Avatar.Root size="sm">
@@ -81,14 +74,14 @@
 
 	<div class="flex flex-1 flex-col md:flex-row">
 		<aside class="shrink-0 border-b border-border md:w-56 md:border-r md:border-b-0">
-			<nav class="flex gap-1 p-3 md:flex-col">
+			<nav class="flex gap-1 overflow-x-auto p-2 sm:p-3 md:flex-col">
 				{#each navItems as item (item.href)}
 					{@const active = item.exact
 						? page.url.pathname === item.href
 						: page.url.pathname.startsWith(item.href)}
 					<a
 						href={item.href}
-						class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors {active
+						class="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors {active
 							? 'bg-muted text-foreground'
 							: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 						aria-current={active ? 'page' : undefined}
@@ -103,7 +96,7 @@
 		<main class="min-w-0 flex-1">
 			<!-- Full width: each page sets its own (forms and cards cap themselves,
 			     tables like Activity use it all). -->
-			<div class="w-full px-6 py-10">
+			<div class="w-full px-4 py-6 sm:px-6 sm:py-10">
 				{@render children()}
 			</div>
 		</main>

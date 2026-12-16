@@ -43,7 +43,7 @@
 	<title>Connect {appName} to {SITE_NAME}</title>
 </svelte:head>
 
-<main class="flex min-h-screen items-center justify-center p-6">
+<main class="flex min-h-screen items-center justify-center px-4 py-8 sm:p-6">
 	<Card.Root class="w-full max-w-md">
 		<Card.Header class="items-center text-center">
 			<div class="mb-2 flex items-center justify-center gap-3">
@@ -65,10 +65,10 @@
 				<ArrowLeftRightIcon class="size-4 text-muted-foreground" />
 				<LogoMark class="size-12 rounded-xl" />
 			</div>
-			<Card.Title class="text-xl">{appName} wants to connect to {SITE_NAME}</Card.Title>
+			<Card.Title class="text-xl break-words">{appName} wants to connect to {SITE_NAME}</Card.Title>
 			{#if page.data.user?.email}
 				<Card.Description>
-					Signed in as <span class="font-medium text-foreground">{page.data.user.email}</span>
+					Signed in as <span class="font-medium break-words text-foreground">{page.data.user.email}</span>
 				</Card.Description>
 			{/if}
 		</Card.Header>
@@ -98,7 +98,7 @@
 			{#if data.redirectHost}
 				<p class="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
 					After you allow, you'll go back to
-					<span class="font-medium text-foreground">{data.redirectHost}</span>. Only allow apps you
+					<span class="font-medium break-words text-foreground">{data.redirectHost}</span>. Only allow apps you
 					trust.
 				</p>
 			{/if}

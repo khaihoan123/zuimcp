@@ -31,7 +31,7 @@
 		class="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
 		aria-label="Copy your MCP endpoint URL"
 	>
-		<span class="shrink-0 font-medium text-muted-foreground">
+		<span class="min-w-0 truncate font-medium text-muted-foreground sm:shrink-0">
 			<span class="hidden sm:inline">MCP endpoint</span>
 			<span class="sm:hidden">Copy MCP URL</span>
 		</span>
@@ -47,9 +47,11 @@
 	<!-- Floats under the button, so the header never shifts. -->
 	{#if copyFailed}
 		<span
-			class="absolute top-full right-0 z-10 mt-1 rounded-md border border-border bg-popover px-2 py-1 text-xs whitespace-nowrap text-destructive shadow-sm"
+			class="absolute top-full right-0 z-10 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-border bg-popover px-2 py-1 text-xs text-destructive shadow-sm md:w-auto md:max-w-none md:whitespace-nowrap"
 		>
 			Copy blocked: select the URL and copy it.
+			<!-- The URL itself is hidden in the button below md, so show it here. -->
+			<code class="mt-1 block font-mono break-all text-foreground select-all md:hidden">{url}</code>
 		</span>
 	{/if}
 </div>

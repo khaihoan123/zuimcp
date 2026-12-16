@@ -8,6 +8,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Card from '$lib/components/ui/card';
 	import { auditStatusLabel, capabilityLabel, connectorFor } from '$lib/config';
+	import { accountHref } from '$lib/connections';
 
 	type Actor = 'agent' | 'user' | 'system';
 	type Entry = {
@@ -261,7 +262,7 @@
 					{#if entry.connection_id !== null}
 						<!-- The name as it was; the link follows the account itself. -->
 						<a
-							href={`/dashboard/accounts#account-${entry.connection_id}`}
+							href={accountHref(entry.connection_id, current?.service_type ?? entry.service_type ?? '')}
 							class="group/link inline-flex max-w-full items-center gap-1 decoration-primary/60 underline-offset-2 hover:text-primary hover:underline"
 							title={current && current.display_name !== entry.account_name
 								? `Open this account (now called "${current.display_name}")`
@@ -310,7 +311,7 @@
 	{@const current = entry.connection_id !== null ? accountsById.get(entry.connection_id) : undefined}
 	<!-- Two groups: what happened, and the account it happened on (as it was then). -->
 	<div
-		class="grid gap-6 rounded-lg border border-border bg-card p-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+		class="grid gap-6 rounded-lg border border-border bg-card p-3 sm:p-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
 	>
 		<section class="min-w-0">
 			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">What happened</h3>
@@ -352,7 +353,7 @@
 				{#if entry.connection_id !== null}
 					<a
 						class="font-medium text-primary underline-offset-4 hover:underline"
-						href={`/dashboard/accounts#account-${entry.connection_id}`}
+						href={accountHref(entry.connection_id, current?.service_type ?? entry.service_type ?? '')}
 					>
 						Open account{current ? ` "${current.display_name}"` : ''}
 					</a>
@@ -381,10 +382,10 @@
 				logged.
 			</p>
 		</div>
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
 			{#if showAccountFilter}
 				<select
-					class="h-8 rounded-lg border border-border bg-card px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="h-8 w-full rounded-lg sm:w-auto border border-border bg-card px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
 					aria-label="Filter by account"
 					value={accountFilter === null ? '' : String(accountFilter)}
 					onchange={(e) => {
@@ -404,7 +405,11 @@
 					{/if}
 				</select>
 			{/if}
-			<div class="flex rounded-lg border border-border p-0.5 text-sm" role="group" aria-label="Who">
+			<div
+				class="flex w-full rounded-lg border border-border p-0.5 text-sm sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+				role="group"
+				aria-label="Who"
+			>
 				{#each [['all', 'All'], ['agent', 'AI calls'], ['user', 'Account changes']] as [value, label] (value)}
 					<button
 						type="button"
@@ -441,7 +446,7 @@
 	</div>
 
 	{#if pending.length > 0}
-		<div class="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center">
+		<div class="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-4">
 			<Button class="pointer-events-auto shadow-lg" size="sm" onclick={showPending}>
 				{pending.length} new {pending.length === 1 ? 'entry' : 'entries'} — show
 			</Button>
@@ -464,7 +469,51 @@
 			</Card.Content>
 		</Card.Root>
 	{:else}
-		<div class="mt-6 overflow-x-auto rounded-xl ring-1 ring-foreground/10">
+		<!-- Phones: one card per entry; the table below is for wider screens. -->
+		<ul class="mt-6 flex flex-col gap-3 md:hidden">
+			{#each entries as entry (entry.id)}
+				{@const created = new Date(entry.created_at)}
+				{@const open = expandedId === entry.id}
+				{@const detail = detailText(entry)}
+				<li class="min-w-0 rounded-xl bg-card p-4 text-sm ring-1 ring-foreground/10">
+					<div class="flex items-start justify-between gap-3">
+						<div class="min-w-0">
+							<p class="font-medium break-words">{actionLabel(entry)}</p>
+							<p class="mt-0.5 text-xs text-muted-foreground">
+								{timeFormat.format(created)} · {dateFormat.format(created)}
+							</p>
+						</div>
+						{#if entry.actor === 'agent' || entry.action === 'account.login_refused'}
+							<div class="shrink-0">{@render statusCell(entry)}</div>
+						{/if}
+					</div>
+					<div class="mt-3">{@render accountCell(entry)}</div>
+					{#if detail && !open}
+						<p
+							class="mt-3 line-clamp-2 break-words {entry.actor === 'agent' && entry.status !== 'success'
+								? ''
+								: 'text-muted-foreground'}"
+						>
+							{detail}
+						</p>
+					{/if}
+					{#if open}
+						<div class="mt-3">{@render details(entry, created, detail)}</div>
+					{/if}
+					<button
+						type="button"
+						class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+						aria-expanded={open}
+						onclick={() => toggle(entry.id)}
+					>
+						<ChevronRightIcon class="size-3.5 transition-transform {open ? 'rotate-90' : ''}" />
+						{open ? 'Hide details' : 'Details'}
+					</button>
+				</li>
+			{/each}
+		</ul>
+
+		<div class="mt-6 hidden overflow-x-auto rounded-xl ring-1 ring-foreground/10 md:block">
 			<!-- Fixed widths: each column gets what it needs, Details gets the rest. -->
 			<table class="w-full min-w-[64rem] table-fixed border-collapse bg-card text-sm">
 				<colgroup>
